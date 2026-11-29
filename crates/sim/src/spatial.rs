@@ -92,6 +92,37 @@ impl SpatialHash {
         }
     }
 
+    /// First unit (deterministic cell order, then index) within `radius` of `center` for which `pred`
+    /// holds, stopping the scan there. Cheaper than [`SpatialHash::query`] when any match will do.
+    pub fn query_first(
+        &self,
+        pos_x: &[Fx],
+        pos_y: &[Fx],
+        center: Vec2Fx,
+        radius: Fx,
+        mut pred: impl FnMut(usize) -> bool,
+    ) -> Option<usize> {
+        let r2 = radius * radius;
+        let x0 = self.cell_coord(center.x - radius, self.w);
+        let x1 = self.cell_coord(center.x + radius, self.w);
+        let y0 = self.cell_coord(center.y - radius, self.h);
+        let y1 = self.cell_coord(center.y + radius, self.h);
+        for cy in y0..=y1 {
+            for cx in x0..=x1 {
+                let c = cy * self.w + cx;
+                let (s, e) = (self.cell_start[c] as usize, self.cell_start[c + 1] as usize);
+                for &i in &self.items[s..e] {
+                    let i = i as usize;
+                    let d = Vec2Fx::new(pos_x[i] - center.x, pos_y[i] - center.y);
+                    if d.len_sq() <= r2 && pred(i) {
+                        return Some(i);
+                    }
+                }
+            }
+        }
+        None
+    }
+
     pub fn len(&self) -> usize {
         self.count
     }

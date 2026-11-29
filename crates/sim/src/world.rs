@@ -8,6 +8,13 @@ const CELL_BITS: u32 = 4; // 16-unit cells
 const FLOW_CELL_BITS: u32 = 4;
 pub const TEAMS: usize = 2;
 const NONE: u32 = u32::MAX;
+/// Marching units that see no enemy in weapon range but one within this distance close in on it
+/// instead of walking past (otherwise armies in misaligned lanes interleave without fighting).
+pub const AGGRO_RANGE: Fx = Fx::from_bits(16 * 4096);
+/// Aggro targets are re-evaluated every this many ticks (staggered per unit) to bound the cost.
+const SEEK_PERIOD: u64 = 8;
+/// `Order::Attack` re-aims at the enemy centroid this often (ticks).
+const ATTACK_REAIM: u64 = 30;
 /// A projectile hits an enemy within this distance (must exceed max projectile step).
 const HIT_RADIUS: Fx = Fx::from_bits(4096);
 
@@ -18,6 +25,8 @@ pub enum Order {
     Hold,
     /// Advance along the flow field toward the target; stop to fight when an enemy is in range.
     March(Vec2Fx),
+    /// Advance toward the enemy army's centroid (re-aimed every second) and fight on contact.
+    Attack,
 }
 
 pub struct Sim {
@@ -31,6 +40,8 @@ pub struct Sim {
     flow: [FlowField; TEAMS],
     // Scratch buffers sized to unit count at spawn time; never resized during `step`.
     target: Vec<u32>,
+    /// Cached nearest enemy within `AGGRO_RANGE` for units with no target in weapon range.
+    seek: Vec<u32>,
     pending: Vec<i32>,
     /// Units were added since the grid was last rebuilt.
     grid_dirty: bool,
@@ -58,6 +69,7 @@ impl Sim {
                 FlowField::new(WORLD_SIZE, FLOW_CELL_BITS),
             ],
             target: Vec::with_capacity(capacity),
+            seek: Vec::with_capacity(capacity),
             pending: Vec::with_capacity(capacity),
             grid_dirty: false,
         }
@@ -107,6 +119,7 @@ impl Sim {
         let hp = self.rules.defs[kind as usize].hp;
         let i = self.units.push(pos, Vec2Fx::ZERO, hp, team, kind);
         self.target.push(NONE);
+        self.seek.push(NONE);
         self.pending.push(0);
         self.grid_dirty = true;
         i
@@ -122,6 +135,28 @@ impl Sim {
             self.flow[team].compute(t);
         }
         self.orders[team] = order;
+        if order == Order::Attack {
+            self.reaim(team);
+        }
+    }
+
+    /// Point `team`'s flow field at the centroid of the living enemy (integer mean, deterministic).
+    fn reaim(&mut self, team: usize) {
+        let (mut sx, mut sy, mut n) = (0i64, 0i64, 0i64);
+        for i in 0..self.units.len() {
+            if self.units.hp[i] > 0 && self.units.team[i] as usize != team {
+                sx += self.units.pos_x[i].to_bits() as i64;
+                sy += self.units.pos_y[i].to_bits() as i64;
+                n += 1;
+            }
+        }
+        if n > 0 {
+            let c = Vec2Fx::new(
+                Fx::from_bits((sx / n) as i32),
+                Fx::from_bits((sy / n) as i32),
+            );
+            self.flow[team].compute(c);
+        }
     }
 
     pub fn flow_mut(&mut self, team: usize) -> &mut FlowField {
@@ -141,6 +176,11 @@ impl Sim {
             self.grid.rebuild(&self.units.pos_x, &self.units.pos_y);
             self.grid_dirty = false;
         }
+        for team in 0..TEAMS {
+            if self.orders[team] == Order::Attack && self.tick.is_multiple_of(ATTACK_REAIM) {
+                self.reaim(team);
+            }
+        }
         // 1. Target acquisition: nearest living enemy in range (ties -> lowest index).
         //    Pure per-unit function of read-only state, so the parallel path is bit-identical.
         {
@@ -156,6 +196,23 @@ impl Sim {
             #[cfg(not(feature = "parallel"))]
             for (i, t) in self.target.iter_mut().enumerate() {
                 *t = acquire(units, grid, rules, i);
+            }
+        }
+        // 1b. Aggro seek for marching units without a weapon target: refresh the cached nearest enemy within
+        //     `AGGRO_RANGE` every `SEEK_PERIOD` ticks (staggered by slot), otherwise keep it while it lives.
+        {
+            let tick = self.tick;
+            let (units, grid, target, orders) =
+                (&self.units, &self.grid, &self.target, &self.orders);
+            for (i, sk) in self.seek.iter_mut().enumerate() {
+                let marching = !matches!(orders[units.team[i] as usize], Order::Hold);
+                if !marching || target[i] != NONE || !units.alive(i) {
+                    *sk = NONE;
+                } else if (i as u64 + tick).is_multiple_of(SEEK_PERIOD) {
+                    *sk = nearby_enemy(units, grid, i, AGGRO_RANGE);
+                } else if *sk != NONE && !units.alive(*sk as usize) {
+                    *sk = NONE;
+                }
             }
         }
         // 2. Combat (damage buffered so attack order does not matter) and 3. movement.
@@ -190,8 +247,13 @@ impl Sim {
                     }
                     self.units.cooldown[i] = def.cooldown;
                 }
-            } else if let Order::March(_) = self.orders[self.units.team[i] as usize] {
-                let dir = self.flow[self.units.team[i] as usize].dir_at(self.units.pos(i));
+            } else if self.orders[self.units.team[i] as usize] != Order::Hold {
+                let s = self.seek[i];
+                let dir = if s != NONE {
+                    (self.units.pos(s as usize) - self.units.pos(i)).normalized()
+                } else {
+                    self.flow[self.units.team[i] as usize].dir_at(self.units.pos(i))
+                };
                 vel = dir.scale(self.rules.defs[kind].step);
             }
             self.units.vel_x[i] = vel.x;
@@ -278,6 +340,16 @@ impl Sim {
         }
         h.finish()
     }
+}
+
+/// Some living enemy of unit `i` within `range` (first in cell order, not necessarily the nearest), or `NONE`.
+/// Early-exit scan: seeking only needs a direction to close in, not the exact nearest enemy.
+fn nearby_enemy(units: &Units, grid: &SpatialHash, i: usize, range: Fx) -> u32 {
+    let team = units.team[i];
+    grid.query_first(&units.pos_x, &units.pos_y, units.pos(i), range, |j| {
+        units.hp[j] > 0 && units.team[j] != team
+    })
+    .map_or(NONE, |j| j as u32)
 }
 
 /// Nearest living enemy of unit `i` within its weapon range (ties -> lowest index), or `NONE`.
@@ -468,5 +540,52 @@ mod tests {
             (hs, s.projectiles.live())
         };
         assert_eq!(run(), run());
+    }
+
+    #[test]
+    fn marching_units_seek_enemies_in_other_lanes() {
+        // Enemy lane is 12 units off (within aggro range): without aggro seeking the two would walk past each other.
+        let mut s = Sim::new(1, Ruleset::builtin(), 4);
+        let a = s.spawn(CIRCLE, 0, v(300, 500));
+        let b = s.spawn(CIRCLE, 1, v(340, 512));
+        s.set_order(0, Order::March(v(900, 500)));
+        s.set_order(1, Order::March(v(100, 512)));
+        for _ in 0..600 {
+            s.step();
+        }
+        assert!(
+            !(s.units.alive(a) && s.units.alive(b)),
+            "one of the two must have died: {} {}",
+            s.units.hp[a],
+            s.units.hp[b]
+        );
+    }
+
+    #[test]
+    fn hold_does_not_seek() {
+        let mut s = Sim::new(1, Ruleset::builtin(), 4);
+        let a = s.spawn(CIRCLE, 0, v(300, 500));
+        s.spawn(CIRCLE, 1, v(320, 500));
+        s.set_order(0, Order::Hold);
+        s.set_order(1, Order::Hold);
+        for _ in 0..90 {
+            s.step();
+        }
+        assert_eq!(s.units.pos(a), v(300, 500));
+    }
+
+    #[test]
+    fn attack_order_closes_distance_to_far_enemy() {
+        let mut s = Sim::new(1, Ruleset::builtin(), 4);
+        let a = s.spawn(CIRCLE, 0, v(100, 100));
+        let e = s.spawn(SQUARE, 1, v(500, 500));
+        s.set_order(0, Order::Attack);
+        s.set_order(1, Order::Hold);
+        let d0 = (s.units.pos(e) - s.units.pos(a)).len();
+        for _ in 0..300 {
+            s.step();
+        }
+        let d1 = (s.units.pos(e) - s.units.pos(a)).len();
+        assert!(d1 < d0, "{d0:?} -> {d1:?}");
     }
 }
