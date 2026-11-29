@@ -51,6 +51,10 @@ pub struct SimRes(pub Sim);
 #[derive(Resource)]
 pub struct ShapeMeshes(pub [Handle<Mesh>; SHAPE_KINDS]);
 
+/// Optional per-unit draw scale (pop-in, squash). Index = sim unit slot; missing entries draw at 1.0.
+#[derive(Resource, Default)]
+pub struct UnitScale(pub Vec<f32>);
+
 /// Counts for diagnostics.
 #[derive(Resource, Default)]
 pub struct RenderStats {
@@ -132,6 +136,7 @@ pub fn shape_of_kind(kind: u8) -> usize {
 pub fn rebuild_meshes(
     sim: Res<SimRes>,
     colors: Res<TeamColors>,
+    scale: Option<Res<UnitScale>>,
     handles: Option<Res<ShapeMeshes>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut stats: ResMut<RenderStats>,
@@ -156,7 +161,12 @@ pub fn rebuild_meshes(
         let k = shape_of_kind(u.kind[i]);
         let x = u.pos_x[i].to_bits() as f32 / 4096.0 - half;
         let y = u.pos_y[i].to_bits() as f32 / 4096.0 - half;
-        let h = UNIT_HALF;
+        let h = UNIT_HALF
+            * scale
+                .as_ref()
+                .and_then(|s| s.0.get(i))
+                .copied()
+                .unwrap_or(1.0);
         pos[k].extend_from_slice(&[
             [x - h, y - h, 0.0],
             [x + h, y - h, 0.0],

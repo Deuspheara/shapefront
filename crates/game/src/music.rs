@@ -85,8 +85,9 @@ pub const LAYERS: [Layer; 5] = [
     Layer::Tension,
 ];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MusicState {
+    #[default]
     Setup,
     /// 900 ms wind-up: music drops to one drum.
     WindUp,

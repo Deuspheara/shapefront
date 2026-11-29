@@ -1,0 +1,51 @@
+// Phase 2 levels. Player field = left half (x 8..504). Enemy positions are absolute world coordinates.
+// `reference` proves the level is beatable at its budget; `heroic_reference` proves HEROIC (<= heroic_cap) is.
+// `decisive_at` marks the budget notch where DECISIVE (fast, low-loss win) becomes feasible.
+// Tuned with `cargo run -p shapefront-game --example levels_report --release` (docs/playtests/).
+(
+  levels: [
+    (
+      id: 1, name: "First Contact", intro: "Paint a block of circles and press FIGHT.",
+      budget: 260, heroic_cap: 160, decisive_at: 200, base_gold: 60, decisive_secs: 45, decisive_max_loss_pct: 50,
+      enemy: [(unit: "circle", stamp: Block(3, 4), at: (545, 512))],
+      reference: [(unit: "circle", stamp: Block(4, 5), at: (490, 512))],
+      heroic_reference: [(unit: "circle", stamp: Block(3, 5), at: (490, 512))],
+    ),
+    (
+      id: 2, name: "Wall of Squares", intro: "Squares hit softly but soak damage. Cheap, fast circles grind them down.",
+      budget: 260, heroic_cap: 200, decisive_at: 230, base_gold: 80, decisive_secs: 60, decisive_max_loss_pct: 40,
+      enemy: [(unit: "square", stamp: Block(3, 4), at: (545, 512))],
+      reference: [(unit: "circle", stamp: Block(5, 5), at: (490, 512))],
+      heroic_reference: [(unit: "circle", stamp: Block(4, 5), at: (490, 512))],
+    ),
+    (
+      id: 3, name: "Triangle Rush", intro: "Triangles hit hard and die fast. Shoot them before they arrive.",
+      budget: 340, heroic_cap: 300, decisive_at: 320, base_gold: 100, decisive_secs: 60, decisive_max_loss_pct: 50,
+      enemy: [(unit: "triangle", stamp: Block(3, 6), at: (545, 512))],
+      reference: [(unit: "dotring", stamp: Block(4, 4), at: (490, 512))],
+      heroic_reference: [(unit: "dotring", stamp: Block(3, 5), at: (490, 512))],
+    ),
+    (
+      id: 4, name: "Arrow Rain", intro: "Archers outrange everything. Close the distance with a dense block.",
+      budget: 280, heroic_cap: 240, decisive_at: 250, base_gold: 120, decisive_secs: 60, decisive_max_loss_pct: 65,
+      enemy: [
+        (unit: "square", stamp: Line(4), at: (535, 512)),
+        (unit: "dotring", stamp: Block(3, 4), at: (565, 512)),
+      ],
+      reference: [(unit: "circle", stamp: Block(5, 5), at: (490, 512))],
+      heroic_reference: [(unit: "circle", stamp: Block(4, 6), at: (490, 512))],
+    ),
+    (
+      id: 5, name: "Combined Arms", intro: "A little of everything. Mix your own.",
+      budget: 420, heroic_cap: 360, decisive_at: 408, base_gold: 160, decisive_secs: 75, decisive_max_loss_pct: 60,
+      enemy: [
+        (unit: "square", stamp: Line(4), at: (535, 512)),
+        (unit: "circle", stamp: Block(3, 3), at: (550, 512)),
+        (unit: "triangle", stamp: Block(2, 3), at: (565, 512)),
+        (unit: "dotring", stamp: Block(2, 3), at: (580, 512)),
+      ],
+      reference: [(unit: "circle", stamp: Block(6, 5), at: (484, 512)), (unit: "triangle", stamp: Block(2, 3), at: (460, 512))],
+      heroic_reference: [(unit: "circle", stamp: Block(5, 5), at: (490, 512)), (unit: "triangle", stamp: Block(2, 3), at: (460, 512))],
+    ),
+  ],
+)

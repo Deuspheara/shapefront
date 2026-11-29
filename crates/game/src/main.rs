@@ -1,7 +1,8 @@
 //! SHAPEFRONT game binary (Bevy 0.20 + bevy_kira_audio).
 //!
-//! `cargo run -p shapefront-game --features app --release -- --units 50000 --exit-after 10`
-//! renders a random battle with the SDF renderer and prints the average frame time (TRA-31 benchmark).
+//! Play:  `cargo run -p shapefront-game --features app --release -- [--level N] [--demo] [--reduced-motion]`
+//! Bench: `cargo run -p shapefront-game --features app --release -- --units 50000 --exit-after 10 [--no-vsync]`
+//! (renders a random battle with the SDF renderer and prints the average frame time, TRA-31).
 use bevy::camera::ScalingMode;
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{save_to_disk, Screenshot};
@@ -32,6 +33,20 @@ struct Bench {
 }
 
 fn main() {
+    // `--units N` runs the renderer benchmark (TRA-31); otherwise the playable slice starts.
+    if !std::env::args().any(|a| a == "--units") {
+        let has = |f: &str| std::env::args().any(|a| a == f);
+        shapefront_game::app::run(shapefront_game::app::Config {
+            level: arg::<usize>("--level", 1).saturating_sub(1),
+            demo: has("--demo"),
+            reduced_motion: has("--reduced-motion"),
+            exit_after: arg("--exit-after", 0.0),
+            capture_dir: std::env::args().skip_while(|a| a != "--capture-dir").nth(1),
+            capture_every: arg("--capture-every", 2),
+            mute: has("--mute"),
+        });
+        return;
+    }
     let units: usize = arg("--units", 20_000);
     let seed: u64 = arg("--seed", 1);
     let exit_after: f32 = arg("--exit-after", 0.0);

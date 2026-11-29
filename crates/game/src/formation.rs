@@ -5,7 +5,7 @@ use crate::army::{in_field, Army, Placement, FIELD_MAX, FIELD_MIN, MIN_SPACING};
 /// Spacing used by stamps and fills.
 pub const STAMP_SPACING: i32 = MIN_SPACING + 2;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
 pub enum Stamp {
     /// Single rank, `n` units wide.
     Line(u32),
