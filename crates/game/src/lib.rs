@@ -8,4 +8,6 @@ pub mod army;
 pub mod brush;
 pub mod budget;
 pub mod feedback;
+pub mod fight;
 pub mod formation;
+pub mod music;
