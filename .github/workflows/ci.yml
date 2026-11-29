@@ -28,6 +28,17 @@ jobs:
       # Parallel path (TRA-26) must produce identical hashes.
       - run: cargo test -p shapefront-sim --test determinism --release --features parallel
       # Benchmark regression gate (TRA-25) lives in the `bench` job below.
+  game-app:
+    # Windowed game (Bevy + kira) must keep compiling; needs system audio/udev headers on Linux.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
+      - run: cargo clippy -p shapefront-game --features app --all-targets -- -D warnings
   determinism-wasm:
     # Same golden hashes executed as WASM (32-bit) under wasmtime.
     runs-on: ubuntu-latest
