@@ -6,4 +6,5 @@
 
 pub mod army;
 pub mod brush;
+pub mod budget;
 pub mod formation;
