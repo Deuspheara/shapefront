@@ -10,6 +10,7 @@ pub mod hash;
 pub mod projectiles;
 pub mod rng;
 pub mod rules;
+pub mod scenarios;
 pub mod spatial;
 pub mod units;
 pub mod world;
