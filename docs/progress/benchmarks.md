@@ -10,7 +10,7 @@ cargo bench -p shapefront-sim-bench --bench step
 
 The `bench` job (PRs only) benchmarks the PR base and the PR head **on the same runner**
 and runs `scripts/bench_gate.py`, which fails the job if any benchmark median is more than
-10% slower than base. Same-runner A/B comparison avoids the noise of comparing against
+10% slower than base. Same-runner A/B comparison (base in a separate worktree) avoids the noise of comparing against
 numbers recorded on other machines. The criterion report is uploaded as an artifact.
 
 To compare locally:
