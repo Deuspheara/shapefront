@@ -32,6 +32,8 @@ pub struct Sim {
     // Scratch buffers sized to unit count at spawn time; never resized during `step`.
     target: Vec<u32>,
     pending: Vec<i32>,
+    /// Units were added since the grid was last rebuilt.
+    grid_dirty: bool,
 }
 
 impl Sim {
@@ -51,6 +53,7 @@ impl Sim {
             ],
             target: Vec::with_capacity(capacity),
             pending: Vec::with_capacity(capacity),
+            grid_dirty: false,
         }
     }
 
@@ -86,7 +89,7 @@ impl Sim {
         let i = self.units.push(pos, Vec2Fx::ZERO, hp, team, kind);
         self.target.push(NONE);
         self.pending.push(0);
-        self.grid.rebuild(&self.units.pos_x, &self.units.pos_y);
+        self.grid_dirty = true;
         i
     }
 
@@ -115,6 +118,10 @@ impl Sim {
     /// Advance one fixed tick (1/TICK_HZ s). Allocation-free.
     pub fn step(&mut self) {
         let n = self.units.len();
+        if self.grid_dirty {
+            self.grid.rebuild(&self.units.pos_x, &self.units.pos_y);
+            self.grid_dirty = false;
+        }
         // 1. Target acquisition: nearest living enemy in range (ties -> lowest index).
         for i in 0..n {
             self.target[i] = NONE;
