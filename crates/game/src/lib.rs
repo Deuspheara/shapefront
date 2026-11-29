@@ -3,3 +3,6 @@
 //! Bevy layer only renders it and forwards input. Nothing in this crate may change simulation state except
 //! through `Sim::spawn` / `Sim::set_order` during setup (the "director never alters sim" rule).
 #![forbid(unsafe_code)]
+
+pub mod army;
+pub mod brush;

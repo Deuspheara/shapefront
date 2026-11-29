@@ -8,6 +8,8 @@ pub const PHASE1_KINDS: [&str; 4] = ["circle", "square", "triangle", "dotring"];
 #[derive(Debug, Deserialize)]
 pub struct UnitRow {
     pub id: String,
+    #[serde(default)]
+    pub cost: u32,
     pub hp: i32,
     pub dmg: i32,
     pub speed: f32,
@@ -74,6 +76,25 @@ pub fn load_ruleset(src: &str, ids: &[&str]) -> Result<Ruleset, ContentError> {
     Ok(rules)
 }
 
+/// Troop cost per kind (index = position in `ids`) from RON source.
+pub fn load_costs(src: &str, ids: &[&str]) -> Result<Vec<u32>, ContentError> {
+    let file: UnitsFile = ron::from_str(src).map_err(|e| ContentError::Parse(e.to_string()))?;
+    ids.iter()
+        .map(|id| {
+            file.units
+                .iter()
+                .find(|u| u.id == *id)
+                .map(|u| u.cost)
+                .ok_or_else(|| ContentError::MissingUnit((*id).into()))
+        })
+        .collect()
+}
+
+/// Costs of the Phase 1 kinds from `content/units.ron`.
+pub fn phase1_costs() -> Result<Vec<u32>, ContentError> {
+    load_costs(include_str!("../../../content/units.ron"), &PHASE1_KINDS)
+}
+
 /// The shipped roster (`content/units.ron`) restricted to the Phase 1 kinds.
 pub fn phase1_ruleset() -> Result<Ruleset, ContentError> {
     load_ruleset(include_str!("../../../content/units.ron"), &PHASE1_KINDS)
@@ -86,6 +107,11 @@ mod tests {
     #[test]
     fn matches_builtin() {
         assert_eq!(phase1_ruleset().unwrap(), Ruleset::builtin());
+    }
+
+    #[test]
+    fn costs_from_ron() {
+        assert_eq!(phase1_costs().unwrap(), vec![10, 25, 18, 20]);
     }
 
     #[test]
