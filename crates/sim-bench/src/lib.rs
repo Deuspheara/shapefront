@@ -1,1 +1,1 @@
-//! shapefront-sim-bench (placeholder, see docs/design).
+//! Benchmarks for shapefront-sim live in `benches/`. See docs/progress/benchmarks.md.

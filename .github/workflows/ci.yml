@@ -23,7 +23,7 @@ jobs:
       - run: cargo test --workspace
       # Determinism gate (TRA-24): native Linux + Windows hashes vs golden file.
       - run: cargo test -p shapefront-sim --test determinism --release
-      # Phase 1 (TRA-25): criterion benchmarks with >10% regression gate go here.
+      # Benchmark regression gate (TRA-25) lives in the `bench` job below.
   determinism-wasm:
     # Same golden hashes executed as WASM (32-bit) under wasmtime.
     runs-on: ubuntu-latest
@@ -37,3 +37,30 @@ jobs:
       - run: cargo test -p shapefront-sim --test determinism --release --target wasm32-wasip1
         env:
           CARGO_TARGET_WASM32_WASIP1_RUNNER: wasmtime
+  bench:
+    # Perf regression gate (TRA-25): bench the PR base and head on the same runner and
+    # fail if any benchmark's median is >10% slower. Same-runner A/B avoids cross-machine noise.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Bench base (sim sources from base, bench harness from PR)
+        run: |
+          git checkout ${{ github.event.pull_request.base.sha }} -- crates/sim crates/content
+          cargo bench -p shapefront-sim-bench --bench step -- --save-baseline base
+          git checkout ${{ github.event.pull_request.head.sha }} -- crates/sim crates/content
+      - name: Bench head and compare
+        run: |
+          cargo bench -p shapefront-sim-bench --bench step -- --baseline base
+          python3 scripts/bench_gate.py --baseline base --threshold 0.10 | tee bench-report.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: criterion-report
+          path: |
+            bench-report.txt
+            target/criterion
