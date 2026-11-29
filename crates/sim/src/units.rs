@@ -9,6 +9,8 @@ pub struct Units {
     pub vel_y: Vec<Fx>,
     pub hp: Vec<i32>,
     pub team: Vec<u8>,
+    pub kind: Vec<u8>,
+    pub cooldown: Vec<u8>,
 }
 
 impl Units {
@@ -20,6 +22,8 @@ impl Units {
             vel_y: Vec::with_capacity(n),
             hp: Vec::with_capacity(n),
             team: Vec::with_capacity(n),
+            kind: Vec::with_capacity(n),
+            cooldown: Vec::with_capacity(n),
         }
     }
     pub fn len(&self) -> usize {
@@ -28,14 +32,19 @@ impl Units {
     pub fn is_empty(&self) -> bool {
         self.pos_x.is_empty()
     }
-    pub fn push(&mut self, pos: Vec2Fx, vel: Vec2Fx, hp: i32, team: u8) -> usize {
+    pub fn push(&mut self, pos: Vec2Fx, vel: Vec2Fx, hp: i32, team: u8, kind: u8) -> usize {
         self.pos_x.push(pos.x);
         self.pos_y.push(pos.y);
         self.vel_x.push(vel.x);
         self.vel_y.push(vel.y);
         self.hp.push(hp);
         self.team.push(team);
+        self.kind.push(kind);
+        self.cooldown.push(0);
         self.len() - 1
+    }
+    pub fn alive(&self, i: usize) -> bool {
+        self.hp[i] > 0
     }
     pub fn pos(&self, i: usize) -> Vec2Fx {
         Vec2Fx::new(self.pos_x[i], self.pos_y[i])

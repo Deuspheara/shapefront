@@ -1,78 +1,181 @@
-//! Sim world: tick counter, RNG, SoA units and spatial hash. Behaviour is placeholder until TRA-22.
-use crate::{Fx, SimRng, SpatialHash, StateHasher, Units, Vec2Fx};
+//! Sim world: tick counter, RNG, SoA units, spatial hash, per-team orders and flow fields.
+use crate::{FlowField, Fx, Ruleset, SimRng, SpatialHash, StateHasher, Units, Vec2Fx};
 
 pub const TICK_HZ: u32 = 30;
+pub const WORLD_SIZE: u32 = 1024;
+const CELL_BITS: u32 = 4; // 16-unit cells
+const FLOW_CELL_BITS: u32 = 4;
+pub const TEAMS: usize = 2;
+const NONE: u32 = u32::MAX;
+
+/// Team-level order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Order {
+    /// Stand still; attack anything in range.
+    Hold,
+    /// Advance along the flow field toward the target; stop to fight when an enemy is in range.
+    March(Vec2Fx),
+}
 
 pub struct Sim {
     pub tick: u64,
     rng: SimRng,
+    pub rules: Ruleset,
     pub units: Units,
     pub grid: SpatialHash,
+    orders: [Order; TEAMS],
+    flow: [FlowField; TEAMS],
+    // Scratch buffers sized to unit count at spawn time; never resized during `step`.
+    target: Vec<u32>,
+    pending: Vec<i32>,
 }
 
-pub const WORLD_SIZE: u32 = 1024;
-const CELL_BITS: u32 = 4; // 16-unit cells
-const SEPARATION_RADIUS_BITS: i32 = 2 << 12; // 2.0 units, raw bits
-
 impl Sim {
-    pub fn new(seed: u64, units: usize) -> Self {
-        let mut rng = SimRng::new(seed);
-        let mut u = Units::with_capacity(units);
-        for i in 0..units {
-            let p = Vec2Fx::new(
-                Fx::from_int(rng.below(WORLD_SIZE) as i32),
-                Fx::from_int(rng.below(WORLD_SIZE) as i32),
-            );
-            let v = Vec2Fx::new(
-                Fx::from_bits(rng.below(8192) as i32 - 4096),
-                Fx::from_bits(rng.below(8192) as i32 - 4096),
-            );
-            u.push(p, v, 100, (i % 2) as u8);
-        }
-        let mut grid = SpatialHash::new(WORLD_SIZE, CELL_BITS, units);
-        grid.rebuild(&u.pos_x, &u.pos_y);
+    /// Empty world; add units with [`Sim::spawn`]. `capacity` is the max unit count.
+    pub fn new(seed: u64, rules: Ruleset, capacity: usize) -> Self {
         Self {
             tick: 0,
-            rng,
-            units: u,
-            grid,
+            rng: SimRng::new(seed),
+            rules,
+            units: Units::with_capacity(capacity),
+            grid: SpatialHash::new(WORLD_SIZE, CELL_BITS, capacity),
+            orders: [Order::Hold; TEAMS],
+            flow: [
+                FlowField::new(WORLD_SIZE, FLOW_CELL_BITS),
+                FlowField::new(WORLD_SIZE, FLOW_CELL_BITS),
+            ],
+            target: Vec::with_capacity(capacity),
+            pending: Vec::with_capacity(capacity),
         }
+    }
+
+    /// Randomised two-team scenario using the built-in ruleset (tests, benches, demos).
+    pub fn random(seed: u64, units: usize) -> Self {
+        let rules = Ruleset::builtin();
+        let kinds = rules.kinds() as u32;
+        let mut s = Self::new(seed, rules, units);
+        for i in 0..units {
+            let team = (i % TEAMS) as u8;
+            // Teams start on opposite halves.
+            let half = WORLD_SIZE / 2;
+            let x = s.rng.below(half) + if team == 0 { 0 } else { half };
+            let y = s.rng.below(WORLD_SIZE);
+            let kind = s.rng.below(kinds) as u8;
+            s.spawn(
+                kind,
+                team,
+                Vec2Fx::new(Fx::from_int(x as i32), Fx::from_int(y as i32)),
+            );
+        }
+        let mid = Fx::from_int(WORLD_SIZE as i32 / 2);
+        s.set_order(
+            0,
+            Order::March(Vec2Fx::new(Fx::from_int(WORLD_SIZE as i32 - 40), mid)),
+        );
+        s.set_order(1, Order::March(Vec2Fx::new(Fx::from_int(40), mid)));
+        s
+    }
+
+    pub fn spawn(&mut self, kind: u8, team: u8, pos: Vec2Fx) -> usize {
+        let hp = self.rules.defs[kind as usize].hp;
+        let i = self.units.push(pos, Vec2Fx::ZERO, hp, team, kind);
+        self.target.push(NONE);
+        self.pending.push(0);
+        self.grid.rebuild(&self.units.pos_x, &self.units.pos_y);
+        i
+    }
+
+    pub fn order(&self, team: usize) -> Order {
+        self.orders[team]
+    }
+
+    /// Set a team order. `March` recomputes that team's flow field.
+    pub fn set_order(&mut self, team: usize, order: Order) {
+        if let Order::March(t) = order {
+            self.flow[team].compute(t);
+        }
+        self.orders[team] = order;
+    }
+
+    pub fn flow_mut(&mut self, team: usize) -> &mut FlowField {
+        &mut self.flow[team]
+    }
+
+    pub fn alive_count(&self, team: u8) -> usize {
+        (0..self.units.len())
+            .filter(|&i| self.units.alive(i) && self.units.team[i] == team)
+            .count()
     }
 
     /// Advance one fixed tick (1/TICK_HZ s). Allocation-free.
     pub fn step(&mut self) {
-        let radius = Fx::from_bits(SEPARATION_RADIUS_BITS);
-        let max = Fx::from_int(WORLD_SIZE as i32 - 1);
-        for i in 0..self.units.len() {
-            // Count close neighbours; crowded units slow down.
-            let mut near = 0i32;
+        let n = self.units.len();
+        // 1. Target acquisition: nearest living enemy in range (ties -> lowest index).
+        for i in 0..n {
+            self.target[i] = NONE;
+            if !self.units.alive(i) {
+                continue;
+            }
+            let def = &self.rules.defs[self.units.kind[i] as usize];
+            let me = self.units.pos(i);
+            let team = self.units.team[i];
             let (px, py) = (&self.units.pos_x, &self.units.pos_y);
-            self.grid
-                .query(px, py, Vec2Fx::new(px[i], py[i]), radius, |_| near += 1);
-            let slow = if near > 3 { 2 } else { 0 };
-            let mut v = self.units.vel(i);
-            v = Vec2Fx::new(
-                Fx::from_bits(v.x.to_bits() >> slow),
-                Fx::from_bits(v.y.to_bits() >> slow),
-            );
-            let mut p = self.units.pos(i) + v;
-            let mut v = self.units.vel(i);
-            // Bounce off world edges.
-            if p.x < Fx::ZERO || p.x > max {
-                v.x = -v.x;
-                p.x = p.x.max(Fx::ZERO).min(max);
+            let (hp, tm) = (&self.units.hp, &self.units.team);
+            let mut best = NONE;
+            let mut best_d = Fx::from_bits(i32::MAX);
+            self.grid.query(px, py, me, def.range, |j| {
+                if hp[j] <= 0 || tm[j] == team {
+                    return;
+                }
+                let d = Vec2Fx::new(px[j] - me.x, py[j] - me.y).len_sq();
+                if d < best_d || (d == best_d && (j as u32) < best) {
+                    best_d = d;
+                    best = j as u32;
+                }
+            });
+            self.target[i] = best;
+        }
+        // 2. Combat (damage buffered so attack order does not matter) and 3. movement.
+        for i in 0..n {
+            if !self.units.alive(i) {
+                continue;
             }
-            if p.y < Fx::ZERO || p.y > max {
-                v.y = -v.y;
-                p.y = p.y.max(Fx::ZERO).min(max);
+            let kind = self.units.kind[i] as usize;
+            let t = self.target[i];
+            if self.units.cooldown[i] > 0 {
+                self.units.cooldown[i] -= 1;
             }
-            if self.rng.below(64) == 0 {
-                v = Vec2Fx::new(v.y, -v.x);
+            let mut vel = Vec2Fx::ZERO;
+            if t != NONE {
+                if self.units.cooldown[i] == 0 {
+                    let def = &self.rules.defs[kind];
+                    let m = self
+                        .rules
+                        .multiplier(kind, self.units.kind[t as usize] as usize);
+                    let dmg = (Fx::from_int(def.dmg) * m).to_bits().saturating_add(2048) >> 12;
+                    self.pending[t as usize] += dmg;
+                    self.units.cooldown[i] = def.cooldown;
+                }
+            } else if let Order::March(_) = self.orders[self.units.team[i] as usize] {
+                let dir = self.flow[self.units.team[i] as usize].dir_at(self.units.pos(i));
+                vel = dir.scale(self.rules.defs[kind].step);
             }
-            self.units.pos_x[i] = p.x;
-            self.units.pos_y[i] = p.y;
-            self.units.vel_x[i] = v.x;
-            self.units.vel_y[i] = v.y;
+            self.units.vel_x[i] = vel.x;
+            self.units.vel_y[i] = vel.y;
+        }
+        // 4. Apply damage, then integrate positions.
+        let max = Fx::from_int(WORLD_SIZE as i32 - 1);
+        for i in 0..n {
+            self.units.hp[i] -= self.pending[i];
+            self.pending[i] = 0;
+            if !self.units.alive(i) {
+                self.units.vel_x[i] = Fx::ZERO;
+                self.units.vel_y[i] = Fx::ZERO;
+                continue;
+            }
+            let p = self.units.pos(i) + self.units.vel(i);
+            self.units.pos_x[i] = p.x.max(Fx::ZERO).min(max);
+            self.units.pos_y[i] = p.y.max(Fx::ZERO).min(max);
         }
         self.grid.rebuild(&self.units.pos_x, &self.units.pos_y);
         self.tick += 1;
@@ -90,7 +193,7 @@ impl Sim {
             h.write_i32(u.vel_x[i].to_bits());
             h.write_i32(u.vel_y[i].to_bits());
             h.write_i32(u.hp[i]);
-            h.write_bytes(&[u.team[i]]);
+            h.write_bytes(&[u.team[i], u.kind[i], u.cooldown[i]]);
         }
         h.finish()
     }
@@ -99,9 +202,14 @@ impl Sim {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rules::{CIRCLE, DOTRING, SQUARE, TRIANGLE};
+
+    fn v(x: i32, y: i32) -> Vec2Fx {
+        Vec2Fx::new(Fx::from_int(x), Fx::from_int(y))
+    }
 
     fn run(seed: u64, ticks: u32) -> Vec<u64> {
-        let mut s = Sim::new(seed, 500);
+        let mut s = Sim::random(seed, 500);
         (0..ticks)
             .map(|_| {
                 s.step();
@@ -118,5 +226,96 @@ mod tests {
     #[test]
     fn different_seed_differs() {
         assert_ne!(run(1, 10), run(2, 10));
+    }
+
+    #[test]
+    fn march_moves_toward_target() {
+        let mut s = Sim::new(1, Ruleset::builtin(), 4);
+        let u = s.spawn(CIRCLE, 0, v(100, 500));
+        s.set_order(0, Order::March(v(800, 500)));
+        let x0 = s.units.pos_x[u];
+        for _ in 0..30 {
+            s.step();
+        }
+        // ~3 units/s for 1 s.
+        let moved = (s.units.pos_x[u] - x0).to_bits();
+        assert!(moved > 2 * 4096 && moved < 4 * 4096, "moved {moved}");
+    }
+
+    #[test]
+    fn hold_stays_put() {
+        let mut s = Sim::new(1, Ruleset::builtin(), 4);
+        let u = s.spawn(CIRCLE, 0, v(100, 500));
+        s.set_order(0, Order::Hold);
+        for _ in 0..30 {
+            s.step();
+        }
+        assert_eq!(s.units.pos(u), v(100, 500));
+    }
+
+    #[test]
+    fn hold_still_attacks_in_range() {
+        let mut s = Sim::new(1, Ruleset::builtin(), 4);
+        s.spawn(CIRCLE, 0, v(100, 500));
+        let e = s.spawn(CIRCLE, 1, v(100, 500) + Vec2Fx::new(Fx::ONE, Fx::ZERO));
+        s.set_order(0, Order::Hold);
+        s.set_order(1, Order::Hold);
+        s.step();
+        assert_eq!(s.units.hp[e], 90);
+    }
+
+    #[test]
+    fn matrix_applies_multiplier() {
+        // triangle (22 dmg) vs circle: x1.5 = 33.
+        let mut s = Sim::new(1, Ruleset::builtin(), 4);
+        s.spawn(TRIANGLE, 0, v(100, 500));
+        let c = s.spawn(CIRCLE, 1, v(101, 500));
+        s.step();
+        assert_eq!(s.units.hp[c], 100 - 33);
+        // square (8) vs triangle: x1.4 = 11.2 -> 11.
+        let mut s = Sim::new(1, Ruleset::builtin(), 4);
+        s.spawn(SQUARE, 0, v(100, 500));
+        let t = s.spawn(TRIANGLE, 1, v(101, 500));
+        s.step();
+        assert_eq!(s.units.hp[t], 60 - 11);
+    }
+
+    #[test]
+    fn ranged_outranges_melee() {
+        let mut s = Sim::new(1, Ruleset::builtin(), 4);
+        s.spawn(DOTRING, 0, v(100, 500));
+        let c = s.spawn(CIRCLE, 1, v(110, 500));
+        s.set_order(0, Order::Hold);
+        s.set_order(1, Order::Hold);
+        s.step();
+        assert!(s.units.hp[c] < 100);
+    }
+
+    #[test]
+    fn dead_units_stop_acting() {
+        let mut s = Sim::new(1, Ruleset::builtin(), 4);
+        let t = s.spawn(TRIANGLE, 0, v(100, 500));
+        let d = s.spawn(DOTRING, 1, v(101, 500));
+        s.units.hp[d] = 1;
+        s.step();
+        assert!(!s.units.alive(d));
+        let hp = s.units.hp[t];
+        for _ in 0..60 {
+            s.step();
+        }
+        assert_eq!(s.units.hp[t], hp);
+    }
+
+    #[test]
+    fn units_stop_to_fight_while_marching() {
+        let mut s = Sim::new(1, Ruleset::builtin(), 4);
+        let a = s.spawn(CIRCLE, 0, v(100, 500));
+        s.spawn(SQUARE, 1, v(100, 500) + Vec2Fx::new(Fx::ONE, Fx::ZERO));
+        s.set_order(0, Order::March(v(800, 500)));
+        s.set_order(1, Order::Hold);
+        for _ in 0..10 {
+            s.step();
+        }
+        assert_eq!(s.units.pos(a), v(100, 500));
     }
 }
