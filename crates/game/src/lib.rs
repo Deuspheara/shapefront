@@ -7,6 +7,7 @@
 pub mod army;
 pub mod brush;
 pub mod budget;
+pub mod defeat;
 pub mod feedback;
 pub mod fight;
 pub mod formation;
