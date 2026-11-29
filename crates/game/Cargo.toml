@@ -5,3 +5,22 @@ edition = "2021"
 publish = false
 
 [dependencies]
+shapefront-sim = { path = "../sim" }
+shapefront-content = { path = "../content" }
+serde = { version = "1.0.229", features = ["derive"] }
+ron = "0.12.3"
+# Engine, optional so headless logic/tests/CI stay light. Feature collections (Bevy 0.20):
+# `2d` = app + platform + 2D render; `ui` = bevy_ui + text. Audio is bevy_kira_audio, see
+# docs/design/audio-decision.md.
+bevy = { version = "0.20.1", default-features = false, features = ["2d", "ui"], optional = true }
+bevy_kira_audio = { version = "0.27.1", default-features = false, features = ["wav"], optional = true }
+
+[features]
+default = []
+# Windowed game binary.
+app = ["dep:bevy", "dep:bevy_kira_audio"]
+
+[[bin]]
+name = "shapefront"
+path = "src/main.rs"
+required-features = ["app"]
