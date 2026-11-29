@@ -33,3 +33,10 @@ python3 scripts/bench_gate.py
 | 20 000 | 2.20 ms         | 6.6 %             |
 
 (TRA-25 baseline; dense-battle numbers are recorded in the Phase 1 acceptance, TRA-28.)
+
+## Live debug view (TRA-27)
+
+`cargo run -p shapefront-debug-view --release -- --units 20000` renders the sim live
+(macroquad; circles/squares/triangles/rings, projectiles as yellow dots). Measured on the
+dev laptop with 20 000 units: ~80 fps render, sim keeps exactly 30 Hz (240 ticks in 8 s),
+~0.9 ms sim time per frame. Keys: space pause, h hold, m march to centre, r restart.
