@@ -32,7 +32,25 @@ python3 scripts/bench_gate.py
 | 5 000  | 0.275 ms        | 0.8 %             |
 | 20 000 | 2.20 ms         | 6.6 %             |
 
-(TRA-25 baseline; dense-battle numbers are recorded in the Phase 1 acceptance, TRA-28.)
+Dense stress (`sim_step_dense/20000_in_256`): 20k units packed into a 256x256 square, measured
+mid-engagement (5 ticks after start, the heaviest phase): **10.0 ms** per tick (30% of budget).
+`Sim::random_in` picks 8-unit grid cells for dense battles; with the default 16-unit cells this
+scenario was 36 ms (over budget), while sparse battles prefer 16-unit cells (2.2 ms vs 3.7 ms).
+
+## Phase 1 acceptance (TRA-28)
+
+`crates/sim/tests/acceptance.rs`: 20 000 units, 300 ticks (10 s game time), run twice, per-tick
+state hashes must match (runs in CI). Average cost per tick including a full state hash each
+tick, release, dev laptop:
+
+| Scenario                      | ms / tick | Budget (33.3 ms) |
+|-------------------------------|-----------|------------------|
+| 20k, whole 1024 map           | 3.0       | 9 %              |
+| 20k, packed into 256x256      | 13.8      | 41 %             |
+
+Check the budget locally with `SHAPEFRONT_STRICT_PERF=1 cargo test --release -p shapefront-sim --test acceptance`.
+Cross-platform determinism is covered by the 20-scenario golden-hash gate (Linux, Windows, WASM).
+Next target (Phase 2+): 50k units + 20k projectiles; headroom available via the `parallel` feature.
 
 ## Live debug view (TRA-27)
 
