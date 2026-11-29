@@ -18,4 +18,11 @@ pub mod results;
 pub mod synth;
 
 #[cfg(feature = "app")]
+pub mod app;
+#[cfg(feature = "app")]
+pub mod audio;
+pub mod battle;
+pub mod bots;
+pub mod levels;
+#[cfg(feature = "app")]
 pub mod render;
