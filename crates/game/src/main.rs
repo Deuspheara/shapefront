@@ -104,7 +104,7 @@ fn bench(
 ) {
     b.frames += 1;
     if let Some(dir) = &b.capture_dir {
-        if b.frames % b.capture_every == 0 {
+        if b.frames.is_multiple_of(b.capture_every) {
             let _ = std::fs::create_dir_all(dir);
             let path = format!("{dir}/frame_{:05}.png", b.frames / b.capture_every);
             commands
