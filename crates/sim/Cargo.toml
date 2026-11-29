@@ -5,3 +5,6 @@ edition = "2021"
 publish = false
 
 [dependencies]
+fixed = "1.31.0"
+rand_core = "0.10.1"
+rand_pcg = "0.10.3"
