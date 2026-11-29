@@ -7,6 +7,7 @@
 pub mod fixed_math;
 pub mod flow;
 pub mod hash;
+pub mod projectiles;
 pub mod rng;
 pub mod rules;
 pub mod spatial;
@@ -16,6 +17,7 @@ pub mod world;
 pub use fixed_math::{Fx, Vec2Fx};
 pub use flow::FlowField;
 pub use hash::StateHasher;
+pub use projectiles::Projectiles;
 pub use rng::SimRng;
 pub use rules::{Ruleset, UnitDef};
 pub use spatial::SpatialHash;

@@ -1,4 +1,5 @@
 //! Sim world: tick counter, RNG, SoA units, spatial hash, per-team orders and flow fields.
+use crate::Projectiles;
 use crate::{FlowField, Fx, Ruleset, SimRng, SpatialHash, StateHasher, Units, Vec2Fx};
 
 pub const TICK_HZ: u32 = 30;
@@ -7,6 +8,8 @@ const CELL_BITS: u32 = 4; // 16-unit cells
 const FLOW_CELL_BITS: u32 = 4;
 pub const TEAMS: usize = 2;
 const NONE: u32 = u32::MAX;
+/// A projectile hits an enemy within this distance (must exceed max projectile step).
+const HIT_RADIUS: Fx = Fx::from_bits(4096);
 
 /// Team-level order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,6 +25,7 @@ pub struct Sim {
     rng: SimRng,
     pub rules: Ruleset,
     pub units: Units,
+    pub projectiles: Projectiles,
     pub grid: SpatialHash,
     orders: [Order; TEAMS],
     flow: [FlowField; TEAMS],
@@ -38,6 +42,7 @@ impl Sim {
             rng: SimRng::new(seed),
             rules,
             units: Units::with_capacity(capacity),
+            projectiles: Projectiles::new(crate::projectiles::DEFAULT_CAPACITY),
             grid: SpatialHash::new(WORLD_SIZE, CELL_BITS, capacity),
             orders: [Order::Hold; TEAMS],
             flow: [
@@ -153,7 +158,18 @@ impl Sim {
                         .rules
                         .multiplier(kind, self.units.kind[t as usize] as usize);
                     let dmg = (Fx::from_int(def.dmg) * m).to_bits().saturating_add(2048) >> 12;
-                    self.pending[t as usize] += dmg;
+                    if def.proj_step == Fx::ZERO {
+                        self.pending[t as usize] += dmg;
+                    } else {
+                        let me = self.units.pos(i);
+                        let to = self.units.pos(t as usize) - me;
+                        let ttl = (to.len().sat_div(def.proj_step).to_bits() >> 12).clamp(0, 60_000)
+                            as u16
+                            + 3;
+                        let vel = to.normalized().scale(def.proj_step);
+                        self.projectiles
+                            .spawn(me, vel, dmg, self.units.team[i], ttl);
+                    }
                     self.units.cooldown[i] = def.cooldown;
                 }
             } else if let Order::March(_) = self.orders[self.units.team[i] as usize] {
@@ -162,6 +178,38 @@ impl Sim {
             }
             self.units.vel_x[i] = vel.x;
             self.units.vel_y[i] = vel.y;
+        }
+        // 3b. Projectiles: move in slot order, hit the nearest living enemy within HIT_RADIUS.
+        for p in 0..self.projectiles.capacity() {
+            if !self.projectiles.is_live(p) {
+                continue;
+            }
+            let pr = &mut self.projectiles;
+            pr.pos_x[p] += pr.vel_x[p];
+            pr.pos_y[p] += pr.vel_y[p];
+            pr.ttl[p] -= 1;
+            let at = pr.pos(p);
+            let team = pr.team[p];
+            let (px, py) = (&self.units.pos_x, &self.units.pos_y);
+            let (hp, tm) = (&self.units.hp, &self.units.team);
+            let mut best = NONE;
+            let mut best_d = Fx::from_bits(i32::MAX);
+            self.grid.query(px, py, at, HIT_RADIUS, |j| {
+                if hp[j] <= 0 || tm[j] == team {
+                    return;
+                }
+                let d = Vec2Fx::new(px[j] - at.x, py[j] - at.y).len_sq();
+                if d < best_d || (d == best_d && (j as u32) < best) {
+                    best_d = d;
+                    best = j as u32;
+                }
+            });
+            if best != NONE {
+                self.pending[best as usize] += pr.dmg[p];
+                pr.despawn(p);
+            } else if pr.ttl[p] == 0 {
+                pr.despawn(p);
+            }
         }
         // 4. Apply damage, then integrate positions.
         let max = Fx::from_int(WORLD_SIZE as i32 - 1);
@@ -194,6 +242,21 @@ impl Sim {
             h.write_i32(u.vel_y[i].to_bits());
             h.write_i32(u.hp[i]);
             h.write_bytes(&[u.team[i], u.kind[i], u.cooldown[i]]);
+        }
+        let pr = &self.projectiles;
+        h.write_u32(pr.live() as u32);
+        h.write_u64(pr.dropped);
+        for i in 0..pr.capacity() {
+            if pr.is_live(i) {
+                h.write_u32(i as u32);
+                h.write_i32(pr.pos_x[i].to_bits());
+                h.write_i32(pr.pos_y[i].to_bits());
+                h.write_i32(pr.vel_x[i].to_bits());
+                h.write_i32(pr.vel_y[i].to_bits());
+                h.write_i32(pr.dmg[i]);
+                h.write_bytes(&[pr.team[i]]);
+                h.write_u32(pr.ttl[i] as u32);
+            }
         }
         h.finish()
     }
@@ -287,7 +350,9 @@ mod tests {
         let c = s.spawn(CIRCLE, 1, v(110, 500));
         s.set_order(0, Order::Hold);
         s.set_order(1, Order::Hold);
-        s.step();
+        for _ in 0..20 {
+            s.step();
+        }
         assert!(s.units.hp[c] < 100);
     }
 
@@ -317,5 +382,48 @@ mod tests {
             s.step();
         }
         assert_eq!(s.units.pos(a), v(100, 500));
+    }
+
+    #[test]
+    fn projectile_travels_and_hits() {
+        let mut s = Sim::new(1, Ruleset::builtin(), 4);
+        s.spawn(DOTRING, 0, v(100, 500));
+        let c = s.spawn(CIRCLE, 1, v(110, 500));
+        s.set_order(0, Order::Hold);
+        s.set_order(1, Order::Hold);
+        s.step();
+        assert_eq!(s.projectiles.live(), 1);
+        assert_eq!(s.units.hp[c], 100, "damage must not be instant");
+        for _ in 0..20 {
+            s.step();
+        }
+        assert_eq!(s.units.hp[c], 100 - 10); // 9 * 1.1 = 9.9 -> 10
+        assert_eq!(s.projectiles.live(), 0);
+    }
+
+    #[test]
+    fn pool_20k_deterministic() {
+        let run = || {
+            let mut s = Sim::random(5, 2000);
+            for k in 0..20_000 {
+                let x = Fx::from_int(k % 1000);
+                let y = Fx::from_int(k / 20);
+                s.projectiles.spawn(
+                    Vec2Fx::new(x, y),
+                    Vec2Fx::new(Fx::from_bits(300), Fx::ZERO),
+                    5,
+                    (k % 2) as u8,
+                    200,
+                );
+            }
+            assert_eq!(s.projectiles.live(), 20_000);
+            let mut hs = Vec::new();
+            for _ in 0..50 {
+                s.step();
+                hs.push(s.state_hash());
+            }
+            (hs, s.projectiles.live())
+        };
+        assert_eq!(run(), run());
     }
 }

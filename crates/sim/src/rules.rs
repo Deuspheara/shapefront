@@ -10,6 +10,8 @@ pub struct UnitDef {
     pub range: Fx,
     /// Ticks between attacks.
     pub cooldown: u8,
+    /// Projectile distance per tick; zero means the attack lands instantly.
+    pub proj_step: Fx,
 }
 
 impl UnitDef {
@@ -21,7 +23,13 @@ impl UnitDef {
             step: Fx::from_bits(speed_bits_per_sec / TICK_HZ as i32),
             range: Fx::from_bits(range_bits),
             cooldown: TICK_HZ as u8,
+            proj_step: Fx::ZERO,
         }
+    }
+    /// Make this a projectile attacker; speed is raw Fx bits per second.
+    pub fn with_projectile(mut self, speed_bits_per_sec: i32) -> Self {
+        self.proj_step = Fx::from_bits(speed_bits_per_sec / TICK_HZ as i32);
+        self
     }
 }
 
@@ -58,7 +66,7 @@ impl Ruleset {
             UnitDef::new(100, 10, f(3.0), f(1.0)),
             UnitDef::new(300, 8, f(2.0), f(1.0)),
             UnitDef::new(60, 22, f(3.4), f(1.0)),
-            UnitDef::new(50, 9, f(2.8), f(12.0)),
+            UnitDef::new(50, 9, f(2.8), f(12.0)).with_projectile(f(24.0)),
         ]);
         r.set_multiplier(2, 0, Fx::from_bits(f(1.5)));
         r.set_multiplier(1, 2, Fx::from_bits(f(1.4)));
