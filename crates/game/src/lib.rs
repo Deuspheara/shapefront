@@ -15,3 +15,4 @@ pub mod moments;
 pub mod momentum;
 pub mod music;
 pub mod results;
+pub mod synth;
