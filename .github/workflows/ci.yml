@@ -23,6 +23,8 @@ jobs:
       - run: cargo test --workspace
       # Determinism gate (TRA-24): native Linux + Windows hashes vs golden file.
       - run: cargo test -p shapefront-sim --test determinism --release
+      # Parallel path (TRA-26) must produce identical hashes.
+      - run: cargo test -p shapefront-sim --test determinism --release --features parallel
       # Benchmark regression gate (TRA-25) lives in the `bench` job below.
   determinism-wasm:
     # Same golden hashes executed as WASM (32-bit) under wasmtime.

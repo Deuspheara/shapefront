@@ -123,29 +123,21 @@ impl Sim {
             self.grid_dirty = false;
         }
         // 1. Target acquisition: nearest living enemy in range (ties -> lowest index).
-        for i in 0..n {
-            self.target[i] = NONE;
-            if !self.units.alive(i) {
-                continue;
+        //    Pure per-unit function of read-only state, so the parallel path is bit-identical.
+        {
+            let (units, grid, rules) = (&self.units, &self.grid, &self.rules);
+            #[cfg(feature = "parallel")]
+            {
+                use rayon::prelude::*;
+                self.target
+                    .par_iter_mut()
+                    .enumerate()
+                    .for_each(|(i, t)| *t = acquire(units, grid, rules, i));
             }
-            let def = &self.rules.defs[self.units.kind[i] as usize];
-            let me = self.units.pos(i);
-            let team = self.units.team[i];
-            let (px, py) = (&self.units.pos_x, &self.units.pos_y);
-            let (hp, tm) = (&self.units.hp, &self.units.team);
-            let mut best = NONE;
-            let mut best_d = Fx::from_bits(i32::MAX);
-            self.grid.query(px, py, me, def.range, |j| {
-                if hp[j] <= 0 || tm[j] == team {
-                    return;
-                }
-                let d = Vec2Fx::new(px[j] - me.x, py[j] - me.y).len_sq();
-                if d < best_d || (d == best_d && (j as u32) < best) {
-                    best_d = d;
-                    best = j as u32;
-                }
-            });
-            self.target[i] = best;
+            #[cfg(not(feature = "parallel"))]
+            for (i, t) in self.target.iter_mut().enumerate() {
+                *t = acquire(units, grid, rules, i);
+            }
         }
         // 2. Combat (damage buffered so attack order does not matter) and 3. movement.
         for i in 0..n {
@@ -267,6 +259,31 @@ impl Sim {
         }
         h.finish()
     }
+}
+
+/// Nearest living enemy of unit `i` within its weapon range (ties -> lowest index), or `NONE`.
+fn acquire(units: &Units, grid: &SpatialHash, rules: &Ruleset, i: usize) -> u32 {
+    if !units.alive(i) {
+        return NONE;
+    }
+    let def = &rules.defs[units.kind[i] as usize];
+    let me = units.pos(i);
+    let team = units.team[i];
+    let (px, py) = (&units.pos_x, &units.pos_y);
+    let (hp, tm) = (&units.hp, &units.team);
+    let mut best = NONE;
+    let mut best_d = Fx::from_bits(i32::MAX);
+    grid.query(px, py, me, def.range, |j| {
+        if hp[j] <= 0 || tm[j] == team {
+            return;
+        }
+        let d = Vec2Fx::new(px[j] - me.x, py[j] - me.y).len_sq();
+        if d < best_d || (d == best_d && (j as u32) < best) {
+            best_d = d;
+            best = j as u32;
+        }
+    });
+    best
 }
 
 #[cfg(test)]
