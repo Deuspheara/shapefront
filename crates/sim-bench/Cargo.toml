@@ -10,6 +10,9 @@ publish = false
 shapefront-sim = { path = "../sim" }
 criterion = "0.8.2"
 
+[features]
+parallel = ["shapefront-sim/parallel"]
+
 [[bench]]
 name = "step"
 harness = false

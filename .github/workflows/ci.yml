@@ -23,6 +23,8 @@ jobs:
       - run: cargo test --workspace
       # Determinism gate (TRA-24): native Linux + Windows hashes vs golden file.
       - run: cargo test -p shapefront-sim --test determinism --release
+      # Parallel path (TRA-26) must produce identical hashes.
+      - run: cargo test -p shapefront-sim --test determinism --release --features parallel
       # Benchmark regression gate (TRA-25) lives in the `bench` job below.
   determinism-wasm:
     # Same golden hashes executed as WASM (32-bit) under wasmtime.
@@ -48,15 +50,18 @@ jobs:
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Bench base (sim sources from base, bench harness from PR)
+      - name: Bench base in its own worktree
         run: |
-          git checkout ${{ github.event.pull_request.base.sha }} -- crates/sim crates/content
-          cargo bench -p shapefront-sim-bench --bench step -- --save-baseline base
-          git checkout ${{ github.event.pull_request.head.sha }} -- crates/sim crates/content
+          git worktree add /tmp/base ${{ github.event.pull_request.base.sha }}
+          # Base predates the bench harness (first PR): borrow the PR's bench crate.
+          if [ ! -f /tmp/base/crates/sim-bench/benches/step.rs ]; then
+            cp -r crates/sim-bench/. /tmp/base/crates/sim-bench/
+          fi
+          cd /tmp/base && cargo bench -p shapefront-sim-bench --bench step
       - name: Bench head and compare
         run: |
-          cargo bench -p shapefront-sim-bench --bench step -- --baseline base
-          python3 scripts/bench_gate.py --baseline base --threshold 0.10 | tee bench-report.txt
+          cargo bench -p shapefront-sim-bench --bench step
+          python3 scripts/bench_gate.py --base-dir /tmp/base/target/criterion --threshold 0.10 | tee bench-report.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
