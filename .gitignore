@@ -1,0 +1,5 @@
+.env
+target/
+*.mp4
+assets/generated/cache/
+.DS_Store
