@@ -54,7 +54,7 @@ impl BeatClock {
     /// First bar line (beat 0 of a bar) at or after `t`.
     pub fn next_downbeat_at_or_after(&self, t: u64) -> u64 {
         let mut n = self.beat_at(self.next_beat_at_or_after(t));
-        while n % self.beats_per_bar as u64 != 0 {
+        while !n.is_multiple_of(self.beats_per_bar as u64) {
             n += 1;
         }
         self.beat_time(n)
