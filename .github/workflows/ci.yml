@@ -55,7 +55,8 @@ jobs:
   bench:
     # Perf regression gate (TRA-25): bench the PR base and head on the same runner and
     # fail if any benchmark's median is >10% slower. Same-runner A/B avoids cross-machine noise.
-    if: github.event_name == 'pull_request'
+    # Label `bench-baseline-reset` skips the gate for intentional workload changes (documented in the PR).
+    if: github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'bench-baseline-reset')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
