@@ -16,3 +16,6 @@ pub mod momentum;
 pub mod music;
 pub mod results;
 pub mod synth;
+
+#[cfg(feature = "app")]
+pub mod render;
