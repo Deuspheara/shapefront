@@ -12,6 +12,9 @@ pub struct UnitRow {
     pub dmg: i32,
     pub speed: f32,
     pub range: f32,
+    /// Projectile speed (units/s); absent = instant attack.
+    #[serde(default)]
+    pub projectile_speed: Option<f32>,
     // Other roster fields (role, cost, ...) are ignored by the sim.
 }
 
@@ -52,7 +55,11 @@ pub fn load_ruleset(src: &str, ids: &[&str]) -> Result<Ruleset, ContentError> {
             .iter()
             .find(|u| u.id == *id)
             .ok_or_else(|| ContentError::MissingUnit((*id).into()))?;
-        defs.push(UnitDef::new(u.hp, u.dmg, bits(u.speed), bits(u.range)));
+        let mut def = UnitDef::new(u.hp, u.dmg, bits(u.speed), bits(u.range));
+        if let Some(ps) = u.projectile_speed {
+            def = def.with_projectile(bits(ps));
+        }
+        defs.push(def);
     }
     let mut rules = Ruleset::new(defs);
     for (a, d, m) in &file.matrix {

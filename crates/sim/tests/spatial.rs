@@ -112,3 +112,25 @@ fn sim_step_is_allocation_free() {
     }
     assert_eq!(allocs(), start, "Sim::step allocated");
 }
+
+#[test]
+fn projectile_pool_is_allocation_free() {
+    use shapefront_sim::Sim;
+    let mut s = Sim::random(3, 1000);
+    for k in 0..20_000 {
+        let at = Vec2Fx::new(Fx::from_int(k % 1000), Fx::from_int(k / 20));
+        s.projectiles.spawn(
+            at,
+            Vec2Fx::new(Fx::from_bits(300), Fx::ZERO),
+            1,
+            (k % 2) as u8,
+            100,
+        );
+    }
+    s.step();
+    let start = allocs();
+    for _ in 0..30 {
+        s.step();
+    }
+    assert_eq!(allocs(), start, "step with 20k projectiles allocated");
+}
