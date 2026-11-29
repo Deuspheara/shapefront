@@ -39,7 +39,7 @@ impl Fx {
         }
     }
     /// Saturating division; divide by zero yields saturated max/min instead of panicking.
-    pub fn div(self, o: Fx) -> Fx {
+    pub fn sat_div(self, o: Fx) -> Fx {
         if o.0 == I20F12::ZERO {
             return if self.0 < I20F12::ZERO {
                 Fx(I20F12::MIN)
@@ -142,7 +142,7 @@ impl Vec2Fx {
         if l == Fx::ZERO {
             Self::ZERO
         } else {
-            Self::new(self.x.div(l), self.y.div(l))
+            Self::new(self.x.sat_div(l), self.y.sat_div(l))
         }
     }
 }
@@ -168,15 +168,15 @@ mod tests {
         let a = Fx::from_int(3);
         let b = Fx::from_int(4);
         assert_eq!((a * b).to_bits(), 12 << 12);
-        assert_eq!(b.div(Fx::from_int(2)), Fx::from_int(2));
+        assert_eq!(b.sat_div(Fx::from_int(2)), Fx::from_int(2));
         assert_eq!(Fx::from_int(9).sqrt(), Fx::from_int(3));
         assert_eq!(Vec2Fx::new(a, b).len(), Fx::from_int(5));
     }
 
     #[test]
     fn div_zero_saturates() {
-        assert!(Fx::ONE.div(Fx::ZERO) > Fx::ZERO);
-        assert!(Fx::ONE.neg().div(Fx::ZERO) < Fx::ZERO);
+        assert!(Fx::ONE.sat_div(Fx::ZERO) > Fx::ZERO);
+        assert!(Fx::ONE.neg().sat_div(Fx::ZERO) < Fx::ZERO);
     }
 
     #[test]
