@@ -1,0 +1,9 @@
+[package]
+name = "shapefront-debug-view"
+version = "0.0.1"
+edition = "2021"
+publish = false
+
+[dependencies]
+shapefront-sim = { path = "../sim" }
+macroquad = { version = "0.4", default-features = false }
