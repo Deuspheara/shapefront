@@ -1,0 +1,25 @@
+// Feedback spec. Hot-reloadable. significance: 0..100. See docs/design/feedback-spec.md
+(
+  juice_budget_per_sec: 100,
+  tiers: [
+    (name: "ambient", min: 0,  max: 19),
+    (name: "minor",   min: 20, max: 49),
+    (name: "major",   min: 50, max: 79),
+    (name: "peak",    min: 80, max: 100),
+  ],
+  events: [
+    (id: "brush_pop",        significance: 15, visual: "pop_overshoot",  audio: "pluck_rising",   haptic: "tick",   timing_ms: 60,   cooldown_ms: 0,     reduced_motion_alt: "no_scale"),
+    (id: "budget_notch",     significance: 45, visual: "notch_glow",     audio: "ting",           haptic: "light",  timing_ms: 150,  cooldown_ms: 2000,  reduced_motion_alt: "no_glow_pulse"),
+    (id: "king_crown",       significance: 85, visual: "crown_aura",     audio: "bass_hit",       haptic: "strong", timing_ms: 400,  cooldown_ms: 0,     reduced_motion_alt: "no_slowmo"),
+    (id: "fight_windup",     significance: 70, visual: "lean_pullback",  audio: "drum_horn",      haptic: "rumble", timing_ms: 900,  cooldown_ms: 0,     reduced_motion_alt: "no_camera_move"),
+    (id: "first_contact",    significance: 90, visual: "shockwave",      audio: "bass_crunch",    haptic: "strong", timing_ms: 70,   cooldown_ms: 99999, reduced_motion_alt: "no_hitstop"),
+    (id: "callout",          significance: 55, visual: "callout_text",   audio: "callout_blip",   haptic: "tick",   timing_ms: 1200, cooldown_ms: 8000,  reduced_motion_alt: "same"),
+    (id: "comeback",         significance: 88, visual: "saturate_army",  audio: "comeback_sting", haptic: "pulse",  timing_ms: 600,  cooldown_ms: 99999, reduced_motion_alt: "no_flash"),
+    (id: "last_stand",       significance: 85, visual: "vignette_slowmo",audio: "heartbeat",      haptic: "heartbeat", timing_ms: 0, cooldown_ms: 99999, reduced_motion_alt: "no_slowmo"),
+    (id: "final_blow",       significance: 100,visual: "freeze_orbit",   audio: "big_sting",      haptic: "strong", timing_ms: 1000, cooldown_ms: 99999, reduced_motion_alt: "no_slowmo"),
+    (id: "stamp",            significance: 75, visual: "stamp_slam",     audio: "stamp_scaled",   haptic: "pulse",  timing_ms: 450,  cooldown_ms: 0,     reduced_motion_alt: "no_shake"),
+    (id: "gold_countup",     significance: 60, visual: "coin_shower",    audio: "tick_accel",     haptic: "tick",   timing_ms: 1500, cooldown_ms: 0,     reduced_motion_alt: "no_shower"),
+    (id: "card_flip",        significance: 70, visual: "rarity_glow",    audio: "flip_rarity",    haptic: "pulse",  timing_ms: 800,  cooldown_ms: 0,     reduced_motion_alt: "no_glow_pulse"),
+    (id: "upgrade_buy",      significance: 65, visual: "lockin_glow",    audio: "scale_climb",    haptic: "pulse",  timing_ms: 250,  cooldown_ms: 0,     reduced_motion_alt: "no_travel"),
+  ],
+)
