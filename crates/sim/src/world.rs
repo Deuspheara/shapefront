@@ -39,13 +39,19 @@ pub struct Sim {
 impl Sim {
     /// Empty world; add units with [`Sim::spawn`]. `capacity` is the max unit count.
     pub fn new(seed: u64, rules: Ruleset, capacity: usize) -> Self {
+        Self::with_cell_bits(seed, rules, capacity, CELL_BITS)
+    }
+
+    /// Like [`Sim::new`] with an explicit spatial-hash cell size (`1 << cell_bits` units).
+    /// Denser battles run faster with smaller cells; sparse ones with larger.
+    pub fn with_cell_bits(seed: u64, rules: Ruleset, capacity: usize, cell_bits: u32) -> Self {
         Self {
             tick: 0,
             rng: SimRng::new(seed),
             rules,
             units: Units::with_capacity(capacity),
             projectiles: Projectiles::new(crate::projectiles::DEFAULT_CAPACITY),
-            grid: SpatialHash::new(WORLD_SIZE, CELL_BITS, capacity),
+            grid: SpatialHash::new(WORLD_SIZE, cell_bits, capacity),
             orders: [Order::Hold; TEAMS],
             flow: [
                 FlowField::new(WORLD_SIZE, FLOW_CELL_BITS),
@@ -59,20 +65,33 @@ impl Sim {
 
     /// Randomised two-team scenario using the built-in ruleset (tests, benches, demos).
     pub fn random(seed: u64, units: usize) -> Self {
+        Self::random_in(seed, units, WORLD_SIZE)
+    }
+
+    /// Like [`Sim::random`] but packs both armies into a centred `extent`-sized square
+    /// (smaller extent = denser, more combat-heavy battle). `extent <= WORLD_SIZE`.
+    pub fn random_in(seed: u64, units: usize, extent: u32) -> Self {
+        assert!((2..=WORLD_SIZE).contains(&extent));
         let rules = Ruleset::builtin();
         let kinds = rules.kinds() as u32;
-        let mut s = Self::new(seed, rules, units);
+        // Dense battles (<= 512 units across) use 8-unit cells, see docs/progress/benchmarks.md.
+        let cell_bits = if extent <= 512 { 3 } else { CELL_BITS };
+        let mut s = Self::with_cell_bits(seed, rules, units, cell_bits);
+        let off = (WORLD_SIZE - extent) / 2;
         for i in 0..units {
             let team = (i % TEAMS) as u8;
             // Teams start on opposite halves.
-            let half = WORLD_SIZE / 2;
+            let half = extent / 2;
             let x = s.rng.below(half) + if team == 0 { 0 } else { half };
-            let y = s.rng.below(WORLD_SIZE);
+            let y = s.rng.below(extent);
             let kind = s.rng.below(kinds) as u8;
             s.spawn(
                 kind,
                 team,
-                Vec2Fx::new(Fx::from_int(x as i32), Fx::from_int(y as i32)),
+                Vec2Fx::new(
+                    Fx::from_int((x + off) as i32),
+                    Fx::from_int((y + off) as i32),
+                ),
             );
         }
         let mid = Fx::from_int(WORLD_SIZE as i32 / 2);

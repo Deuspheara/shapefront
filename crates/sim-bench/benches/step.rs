@@ -27,5 +27,28 @@ fn step(c: &mut Criterion) {
     g.finish();
 }
 
-criterion_group!(benches, step);
+/// 20k units packed into a 256x256 square: worst-case neighbour density and combat load.
+fn step_dense(c: &mut Criterion) {
+    let mut g = c.benchmark_group("sim_step_dense");
+    g.sample_size(20);
+    g.bench_function("20000_in_256", |b| {
+        b.iter_batched(
+            || {
+                let mut s = Sim::random_in(0xBE4C, 20_000, 256);
+                for _ in 0..5 {
+                    s.step();
+                }
+                s
+            },
+            |mut s| {
+                s.step();
+                s
+            },
+            BatchSize::LargeInput,
+        )
+    });
+    g.finish();
+}
+
+criterion_group!(benches, step, step_dense);
 criterion_main!(benches);
