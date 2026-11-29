@@ -104,7 +104,7 @@ fn edge_and_out_of_range_positions_clamp() {
 
 #[test]
 fn sim_step_is_allocation_free() {
-    let mut s = shapefront_sim::Sim::new(3, 2000);
+    let mut s = shapefront_sim::Sim::random(3, 2000);
     s.step(); // warm up
     let start = allocs();
     for _ in 0..20 {
